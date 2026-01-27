@@ -1,2 +1,2 @@
-pub mod scan;
+pub mod lexer ;
 pub mod tokens;

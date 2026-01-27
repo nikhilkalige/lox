@@ -1,8 +1,8 @@
 use std::{collections::HashMap, sync::LazyLock};
 
 /// Token types
-#[derive(Debug, Clone)]
-pub enum TokenType {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenKind {
     // Single character tokens
     LeftParen,
     RightParen,
@@ -52,41 +52,30 @@ pub enum TokenType {
     Eof,
 }
 
-pub(crate) static KEYWORDS: LazyLock<HashMap<&'static str, TokenType>> = LazyLock::new(|| {
+#[derive(Debug)]
+pub enum TokenData<'de> {
+    Nil,
+    String(&'de str),
+    Number(f64),
+}
+
+pub(crate) static KEYWORDS: LazyLock<HashMap<&'static str, TokenKind>> = LazyLock::new(|| {
     let mut keywords = HashMap::new();
-    keywords.insert("and", TokenType::And);
-    keywords.insert("class", TokenType::Class);
-    keywords.insert("else", TokenType::Else);
-    keywords.insert("false", TokenType::False);
-    keywords.insert("for", TokenType::For);
-    keywords.insert("fun", TokenType::Fun);
-    keywords.insert("if", TokenType::If);
-    keywords.insert("nil", TokenType::Nil);
-    keywords.insert("or", TokenType::Or);
-    keywords.insert("print", TokenType::Print);
-    keywords.insert("return", TokenType::Return);
-    keywords.insert("super", TokenType::Super);
-    keywords.insert("this", TokenType::This);
-    keywords.insert("true", TokenType::True);
-    keywords.insert("var", TokenType::Var);
-    keywords.insert("while", TokenType::While);
+    keywords.insert("and", TokenKind::And);
+    keywords.insert("class", TokenKind::Class);
+    keywords.insert("else", TokenKind::Else);
+    keywords.insert("false", TokenKind::False);
+    keywords.insert("for", TokenKind::For);
+    keywords.insert("fun", TokenKind::Fun);
+    keywords.insert("if", TokenKind::If);
+    keywords.insert("nil", TokenKind::Nil);
+    keywords.insert("or", TokenKind::Or);
+    keywords.insert("print", TokenKind::Print);
+    keywords.insert("return", TokenKind::Return);
+    keywords.insert("super", TokenKind::Super);
+    keywords.insert("this", TokenKind::This);
+    keywords.insert("true", TokenKind::True);
+    keywords.insert("var", TokenKind::Var);
+    keywords.insert("while", TokenKind::While);
     keywords
 });
-
-/// Track `TokenType`
-#[derive(Debug, Clone)]
-pub struct Token<'a> {
-    pub typ: TokenType,
-
-    /// Pos, 0 index
-    pub pos: usize,
-    /// Column, 0 index
-    // pub col: u32,
-    pub lexme: &'a str,
-}
-
-impl<'a> Token<'a> {
-    pub fn new<'b>(typ: TokenType, pos: usize, lexme: &'b str) -> Token<'b> {
-        Token { typ, pos, lexme }
-    }
-}

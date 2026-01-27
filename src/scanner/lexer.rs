@@ -4,14 +4,21 @@ use std::{
     str::Chars,
 };
 
-use crate::scanner::tokens::KEYWORDS;
+use crate::{position::BytePos, scanner::tokens::{KEYWORDS, TokenData}};
 
-use super::tokens::{Token, TokenType};
+use super::tokens::TokenKind;
 use anyhow::anyhow;
+
+#[derive(Debug)]
+struct Token<'de> {
+    pub kind: TokenKind,
+    pub data: TokenData<'de>,
+    pub pos: BytePos,
+}
 
 /// Scan and break the contents of the program into Tokens
 #[derive(Debug)]
-struct Scanner<'a> {
+struct Parser<'a> {
     program: &'a str,
     iter: Peekable<Enumerate<Chars<'a>>>,
     tokens: Vec<Token<'a>>,
@@ -120,13 +127,14 @@ impl<'a> Scanner<'a> {
         }
         Ok(())
     }
+
     fn handle_number(&mut self, start: usize) {
         let mut end = 0;
-        while let Some(&(idx, ch)) = self.iter.peek() {
-            if ch.is_ascii_digit() {
-                self.iter.next();
-                end = idx;
-            }
+        while let Some(&(idx, ch)) = self.iter.peek()
+            && ch.is_ascii_digit()
+        {
+            self.iter.next();
+            end = idx;
         }
 
         // Is there a fractional part
@@ -140,16 +148,16 @@ impl<'a> Scanner<'a> {
                 && ch.is_ascii_digit()
             {
                 self.iter.next(); // Consume the .
-                while let Some(&(idx, ch)) = self.iter.peek() {
-                    if ch.is_ascii_digit() {
-                        self.iter.next();
-                        end = idx;
-                    }
+                while let Some(&(idx, ch)) = self.iter.peek()
+                    && ch.is_ascii_digit()
+                {
+                    self.iter.next();
+                    end = idx;
                 }
             }
         }
 
-        let substr = &self.program[start..end];
+        let substr = &self.program[start..=end];
         self.tokens
             .push(Token::new(TokenType::Number, start, substr));
     }
@@ -160,7 +168,7 @@ impl<'a> Scanner<'a> {
             end = idx;
         }
 
-        let substr = &self.program[start..end];
+        let substr = &self.program[start..=end];
         let token = if let Some(token) = KEYWORDS.get(substr) {
             Token::new(token.clone(), start, substr)
         } else {
@@ -187,17 +195,23 @@ mod tests {
     use super::Scanner;
     use crate::scanner::tokens::{Token, TokenType};
 
+    fn scan_tokens<'a>(source: &'a str) -> Vec<Token<'a>> {
+        Scanner::new(source)
+            .tokenize()
+            .expect("scanner should succeed")
+    }
+
     fn token_types(tokens: &[Token<'_>]) -> Vec<TokenType> {
         tokens.iter().map(|token| token.typ.clone()).collect()
     }
 
-    fn token_lexemes(tokens: &[Token<'_>]) -> Vec<&str> {
+    fn token_lexemes<'a>(tokens: &'a [Token<'a>]) -> Vec<&'a str> {
         tokens.iter().map(|token| token.lexme).collect()
     }
 
     #[test]
     fn tokenizes_single_character_tokens() {
-        let tokens = Scanner::new("(){},.-+;*").tokenize();
+        let tokens = scan_tokens("(){},.-+;*");
         let types = token_types(&tokens);
         let lexemes = token_lexemes(&tokens);
 
@@ -214,60 +228,108 @@ mod tests {
                 TokenType::Plus,
                 TokenType::Semicolon,
                 TokenType::Star,
-                TokenType::Eof,
             ]
         );
         assert_eq!(
             lexemes,
-            vec!["(", ")", "{", "}", ",", ".", "-", "+", ";", "*", ""]
+            vec!["(", ")", "{", "}", ",", ".", "-", "+", ";", "*"]
         );
     }
 
     #[test]
     fn tokenizes_bang_and_bang_equal() {
-        let tokens = Scanner::new("!!=").tokenize();
+        let tokens = scan_tokens("!!=");
         let types = token_types(&tokens);
-        let lexemes = token_lexemes(&tokens);
 
-        assert_eq!(
-            types,
-            vec![TokenType::Bang, TokenType::BangEqual, TokenType::Eof]
-        );
-        assert_eq!(lexemes, vec!["!", "!=", ""]);
+        assert_eq!(types, vec![TokenType::Bang, TokenType::BangEqual]);
     }
 
     #[test]
     fn token_positions_are_defaulted() {
-        let tokens = Scanner::new("(").tokenize();
+        let tokens = scan_tokens("(");
 
-        assert_eq!(tokens[0].row, 0);
-        assert_eq!(tokens[0].col, 0);
+        assert_eq!(tokens[0].pos, 0);
     }
 
     #[test]
-    #[ignore]
     fn tokenizes_numbers() {
-        let tokens = Scanner::new("123").tokenize();
+        let tokens = scan_tokens("123");
         let types = token_types(&tokens);
 
-        assert_eq!(types, vec![TokenType::Number, TokenType::Eof]);
+        assert_eq!(types, vec![TokenType::Number]);
     }
 
     #[test]
-    #[ignore]
     fn tokenizes_identifiers() {
-        let tokens = Scanner::new("alpha").tokenize();
+        let tokens = scan_tokens("alpha");
         let types = token_types(&tokens);
 
-        assert_eq!(types, vec![TokenType::Identifier, TokenType::Eof]);
+        assert_eq!(types, vec![TokenType::Identifier]);
     }
 
     #[test]
-    #[ignore]
     fn tokenizes_keywords() {
-        let tokens = Scanner::new("class").tokenize();
+        let tokens = scan_tokens("class");
         let types = token_types(&tokens);
 
-        assert_eq!(types, vec![TokenType::Class, TokenType::Eof]);
+        assert_eq!(types, vec![TokenType::Class]);
+    }
+
+    #[test]
+    fn tokenizes_double_character_tokens() {
+        let tokens = scan_tokens("!= == <= >= = < >");
+        let types = token_types(&tokens);
+
+        assert_eq!(
+            types,
+            vec![
+                TokenType::BangEqual,
+                TokenType::EqualEqual,
+                TokenType::LessEqual,
+                TokenType::GreaterEqual,
+                TokenType::Equal,
+                TokenType::Less,
+                TokenType::Greater,
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenizes_numbers_and_decimals() {
+        let tokens = scan_tokens("123 45.67");
+        let types = token_types(&tokens);
+
+        assert_eq!(types, vec![TokenType::Number, TokenType::Number]);
+    }
+
+    #[test]
+    fn tokenizes_string_literal() {
+        let tokens = scan_tokens("\"hello\"");
+        let types = token_types(&tokens);
+
+        assert_eq!(types, vec![TokenType::String]);
+    }
+
+    #[test]
+    fn ignores_line_comments() {
+        let tokens = scan_tokens("// comment\n+");
+        let types = token_types(&tokens);
+
+        assert_eq!(types, vec![TokenType::Plus]);
+    }
+
+    #[test]
+    fn treats_slash_as_token_when_not_comment() {
+        let tokens = scan_tokens("/ /");
+        let types = token_types(&tokens);
+
+        assert_eq!(types, vec![TokenType::Slash, TokenType::Slash]);
+    }
+
+    #[test]
+    fn returns_error_for_unterminated_string() {
+        let result = Scanner::new("\"unterminated").tokenize();
+
+        assert!(result.is_err());
     }
 }
